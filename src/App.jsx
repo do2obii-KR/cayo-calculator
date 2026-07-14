@@ -17,7 +17,7 @@ const LOOT_ITEMS = {
 };
 
 export default function App() {
-  const [playerCount, setPlayerCount] = useState(2);
+  const [playerCount, setPlayerCount] = useState(1);
   const [targetKey, setTargetKey] = useState('pink_diamond');
   const [isHard, setIsHard] = useState(false);
   const [isElite, setIsElite] = useState(false);
