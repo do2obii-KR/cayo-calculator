@@ -22,13 +22,13 @@ export default function App() {
   const [isHard, setIsHard] = useState(false);
   const [isElite, setIsElite] = useState(false);
 
-  // 1. 사전 조사(정찰)한 보조 목표물 총 수량 (기본값 세팅)
+  // 1. 사전 조사(정찰)한 보조 목표물 총 수량 (기본값을 0으로 리셋!)
   const [scoutedLoot, setScoutedLoot] = useState({
-    gold: 4,
-    cocaine: 2,
-    art: 2,
-    weed: 3,
-    cash: 5
+    gold: 0,
+    cocaine: 0,
+    art: 0,
+    weed: 0,
+    cash: 0
   });
 
   // 플레이어별 보조 목표물 담은 수량 (소수점 허용)
