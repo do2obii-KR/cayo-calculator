@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 
-// 카요 페리코 데이터 정의 (1.73 패치 너프 기준)
+// 카요 페리코 데이터 정의 (1.73 패치 너프 기준 및 보정치 반영)
 const TARGETS = {
-  pink_diamond: { name: "핑크 다이아몬드", normal: 910000, hard: 1001000 },
-  bonds: { name: "무기명 채권", normal: 616000, hard: 677600 },
-  necklace: { name: "루비 목걸이", normal: 560000, hard: 616000 },
-  tequila: { name: "신시미토 테킬라", normal: 400000, hard: 440000 }
+  pink_diamond: { name: "핑크 다이아몬드", normal: 910000, hard: 1001000, multiplier: 1.00 },
+  bonds: { name: "무기명 채권", normal: 616000, hard: 677600, multiplier: 1.05 },
+  necklace: { name: "루비 목걸이", normal: 560000, hard: 616000, multiplier: 1.10 },
+  tequila: { name: "신시미토 테킬라", normal: 400000, hard: 440000, multiplier: 1.20 }
 };
 
 const LOOT_ITEMS = {
@@ -17,12 +17,13 @@ const LOOT_ITEMS = {
 };
 
 export default function App() {
+  // 중복 선언된 playerCount 픽스 (기본값 1인으로 설정)
   const [playerCount, setPlayerCount] = useState(1);
   const [targetKey, setTargetKey] = useState('pink_diamond');
   const [isHard, setIsHard] = useState(false);
   const [isElite, setIsElite] = useState(false);
 
-  // 1. 사전 조사(정찰)한 보조 목표물 총 수량 (기본값을 0으로 리셋!)
+  // 1. 사전 조사(정찰)한 보조 목표물 총 수량
   const [scoutedLoot, setScoutedLoot] = useState({
     gold: 0,
     cocaine: 0,
@@ -31,7 +32,7 @@ export default function App() {
     cash: 0
   });
 
-  // 플레이어별 보조 목표물 담은 수량 (소수점 허용)
+  // 플레이어별 보조 목표물 담은 수량
   const [playersLoot, setPlayersLoot] = useState([
     { gold: 0, cocaine: 0, art: 0, weed: 0, cash: 0 },
     { gold: 0, cocaine: 0, art: 0, weed: 0, cash: 0 },
@@ -40,7 +41,7 @@ export default function App() {
   ]);
 
   // 분배율 (기본적으로 균등 분배율 계산)
-  const [cuts, setCuts] = useState([50, 50, 0, 0]);
+  const [cuts, setCuts] = useState([100, 0, 0, 0]);
 
   // 플레이어 수 변경 시 상태 처리
   useEffect(() => {
@@ -87,7 +88,6 @@ export default function App() {
   const handleScoutedChange = (itemKey, amount) => {
     setScoutedLoot(prev => {
       const nextVal = Math.max(0, prev[itemKey] + amount);
-      // 만약 정찰 수량을 줄였는데 이미 가방에 더 많이 담겨있다면, 초과분은 가방에서 빼줌
       const currentPacked = getTotalPackedAmount(itemKey);
       if (currentPacked > nextVal) {
         adjustPackedLootToLimit(itemKey, nextVal);
@@ -115,14 +115,13 @@ export default function App() {
     });
   };
 
-  // 획득 추가/제거 핸들러 (글로벌 정찰 재고 한도 연동)
+  // 획득 추가/제거 핸들러
   const handleLootChange = (playerIndex, itemKey, direction) => {
     const currentLoot = { ...playersLoot[playerIndex] };
     const item = LOOT_ITEMS[itemKey];
     const currentWeight = getBagWeight(currentLoot);
     const itemWeight = item.weight;
 
-    // 현재 섬 전체에 남은 목표물 재고량 계산
     const currentTotalPacked = getTotalPackedAmount(itemKey);
     const availableStock = scoutedLoot[itemKey] - currentTotalPacked;
 
@@ -130,14 +129,11 @@ export default function App() {
       if (currentWeight >= 100 || availableStock <= 0) return;
 
       if (item.discrete) {
-        // 미술품은 쪼개 담기 불가능하며, 공간도 50% 이상 있고 재고도 1개 이상 정수로 있어야 함
         if (100 - currentWeight >= itemWeight && availableStock >= 1) {
           currentLoot[itemKey] = (currentLoot[itemKey] || 0) + 1;
         }
       } else {
-        // 쪼개 담기 가능한 일반 목표물
         const availableSpace = 100 - currentWeight;
-        // 담을 수 있는 최대 분량 (가방 용량 한계와 정찰 재고 한계 중 작은 값 선택)
         const maxAddBySpace = availableSpace / itemWeight;
         const actualAddAmount = Math.min(1.0, maxAddBySpace, availableStock);
 
@@ -152,7 +148,6 @@ export default function App() {
       if (item.discrete) {
         currentLoot[itemKey] = Math.max(0, amount - 1);
       } else {
-        // 소수점이 있다면 소수점 먼저 버리고 정수로 맞춤, 아니면 1을 뺌
         const fractionalPart = amount % 1;
         if (fractionalPart > 0) {
           currentLoot[itemKey] = parseFloat((amount - fractionalPart).toFixed(3));
@@ -187,17 +182,21 @@ export default function App() {
     setCuts(equalCuts);
   };
 
-  // 계산 공식 적용
+  // --- 핵심 계산 로직 수정부 ---
   const primaryValue = isHard ? TARGETS[targetKey].hard : TARGETS[targetKey].normal;
+  const secondaryMultiplier = TARGETS[targetKey].multiplier; // 1. 타겟에 따른 보정 배율 가져오기
 
-  // 보조 목표물 총 가치 계산
-  let secondaryTotalValue = 0;
+  // 2. 보조 목표물 원금(Base Value) 계산
+  let secondaryBaseValue = 0;
   for (let i = 0; i < playerCount; i++) {
     const loot = playersLoot[i];
     Object.keys(loot).forEach(key => {
-      secondaryTotalValue += (loot[key] || 0) * LOOT_ITEMS[key].value;
+      secondaryBaseValue += (loot[key] || 0) * LOOT_ITEMS[key].value;
     });
   }
+
+  // 3. 보정 배율이 적용된 최종 보조 목표물 가치
+  const secondaryTotalValue = secondaryBaseValue * secondaryMultiplier;
 
   // 총수익 및 수수료 공제
   const totalGross = primaryValue + secondaryTotalValue;
@@ -218,17 +217,17 @@ export default function App() {
           <h1 className="text-2xl md:text-3xl font-black text-yellow-500 tracking-wider">
             카요 페리코 습격 수익 계산기
           </h1>
-          <p className="text-sm text-slate-400 mt-1">GTA 5 Online (v1.73 너프 패치 및 정찰 한도 시스템 반영)</p>
+          <p className="text-sm text-slate-400 mt-1">GTA 5 Online (v1.73 패치 - 보조 목표물 가치 보정치 완벽 반영)</p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* 설정 및 정찰 영역 */}
           <div className="lg:col-span-2 space-y-6">
-            
+
             {/* 1. 습격 환경 설정 */}
             <div className="bg-slate-800 p-5 rounded-lg shadow space-y-4">
               <h2 className="text-lg font-bold text-yellow-400">1. 습격 환경 설정</h2>
-              
+
               {/* 인원수 */}
               <div>
                 <label className="block text-sm text-slate-400 mb-2">습격 인원수</label>
@@ -290,8 +289,15 @@ export default function App() {
                       }`}
                     >
                       <div className="font-bold text-sm">{TARGETS[key].name}</div>
-                      <div className="text-xs text-slate-400">
-                        ${(isHard ? TARGETS[key].hard : TARGETS[key].normal).toLocaleString()}
+                      <div className="flex justify-between items-end mt-1">
+                        <div className="text-xs text-slate-400">
+                          ${(isHard ? TARGETS[key].hard : TARGETS[key].normal).toLocaleString()}
+                        </div>
+                        {TARGETS[key].multiplier > 1.0 && (
+                          <div className="text-[10px] text-yellow-500/80 font-bold">
+                            보조가치 +{Math.round((TARGETS[key].multiplier - 1) * 100)}%
+                          </div>
+                        )}
                       </div>
                     </button>
                   ))}
@@ -321,7 +327,7 @@ export default function App() {
                     >
                       <span className="text-xs font-bold text-slate-200">{item.name}</span>
                       <span className="text-[10px] text-slate-500">${item.value.toLocaleString()}</span>
-                      
+
                       {isLocked ? (
                         <div className="text-[10px] text-red-500 font-bold mt-3">솔로 불가</div>
                       ) : (
@@ -387,7 +393,6 @@ export default function App() {
                         const count = playersLoot[pIdx][itemKey] || 0;
                         const isLocked = item.requiresMulti && playerCount === 1;
 
-                        // 현재 전체 가방에 담긴 총합과 사용 가능한 남은 재고 계산
                         const totalPacked = getTotalPackedAmount(itemKey);
                         const availableStock = scoutedLoot[itemKey] - totalPacked;
 
@@ -399,11 +404,10 @@ export default function App() {
                             }`}
                           >
                             <div className="text-xs font-bold text-slate-300 truncate">{item.name}</div>
-                            {/* 잔여 재고를 아이템 칸에 실시간 시각화 */}
                             <div className="text-[10px] text-slate-500 mt-0.5">
                               남은 수량: <span className="font-bold text-slate-300">{parseFloat(availableStock.toFixed(2))}</span>
                             </div>
-                            
+
                             {isLocked ? (
                               <div className="text-[10px] text-red-400 font-bold mt-2">솔로 불가</div>
                             ) : (
@@ -442,14 +446,24 @@ export default function App() {
               <h2 className="text-lg font-bold text-yellow-400 mb-4 pb-2 border-b border-slate-700">습격 정산 요약</h2>
 
               <div className="space-y-3 text-sm">
-                <div className="flex justify-between">
+                <div className="flex justify-between items-center">
                   <span className="text-slate-400">주요 목표물</span>
                   <span className="font-semibold text-slate-200">${primaryValue.toLocaleString()}</span>
                 </div>
-                <div className="flex justify-between">
+                
+                {/* 보조 목표물 UI 업데이트 (보정치 시각화) */}
+                <div className="flex justify-between items-center">
                   <span className="text-slate-400">보조 목표물 합계</span>
-                  <span className="font-semibold text-slate-200">${secondaryTotalValue.toLocaleString()}</span>
+                  <div className="text-right">
+                    {secondaryMultiplier > 1.0 && (
+                      <div className="text-[10px] text-yellow-400 font-bold mb-0.5 animate-pulse">
+                        (가치 보정 +{Math.round((secondaryMultiplier - 1) * 100)}% 적용됨)
+                      </div>
+                    )}
+                    <span className="font-semibold text-slate-200">${secondaryTotalValue.toLocaleString()}</span>
+                  </div>
                 </div>
+
                 <div className="flex justify-between font-bold text-base text-slate-100 pt-2 border-t border-slate-700">
                   <span>총합 획득 금액</span>
                   <span>${totalGross.toLocaleString()}</span>
